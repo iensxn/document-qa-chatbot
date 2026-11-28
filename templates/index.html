@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>rag</title>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/tailwindcss/2.2.19/tailwind.min.css" rel="stylesheet">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.0.1/socket.io.js"></script>
+</head>
+<body class="bg-gray-50 h-screen flex flex-col">
+    <div class="flex-1 overflow-hidden flex flex-col">
+        <!-- 聊天历史区域 -->
+        <div id="chat-container" class="flex-1 overflow-y-auto p-4 space-y-4">
+            {% for message in chat_history %}
+            <div class="{% if message.role == 'user' %}bg-blue-50{% else %}bg-white{% endif %} p-4 rounded-lg shadow">
+                <div class="font-semibold mb-2">
+                    {{ 'You' if message.role == 'user' else 'Assistant' }}:
+                </div>
+                <div class="text-gray-700">
+                    {{ message.content }}
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+        
+        <!-- 输入区域 -->
+        <div class="border-t bg-white p-4">
+            <div class="max-w-4xl mx-auto flex space-x-4">
+                <textarea 
+                    id="user-input"
+                    class="flex-1 border rounded-lg p-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    placeholder="輸入問題"
+                    rows="3"
+                ></textarea>
+                <button 
+                    id="send-button"
+                    class="bg-blue-500 text-white px-6 py-2 rounded-lg hover:bg-blue-600 transition-colors flex-shrink-0 self-end"
+                >
+                    發送
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const socket = io();
+        const chatContainer = document.getElementById('chat-container');
+        const userInput = document.getElementById('user-input');
+        const sendButton = document.getElementById('send-button');
+        
+        let currentResponse = '';
+        let responseDiv = null;
+        
+        // 发送消息
+        function sendMessage() {
+            const question = userInput.value.trim();
+            if (!question) return;
+            
+            // 添加用户消息
+            addMessageToChat('you', question);
+            
+            // 准备接收助手回复
+            currentResponse = '';
+            responseDiv = addMessageToChat('Assistant', '', true);
+            
+            // 发送问题到服务器
+            socket.emit('ask_question', { question });
+            
+            // 清空输入框
+            userInput.value = '';
+        }
+        
+        // 添加消息到聊天界面
+        function addMessageToChat(role, content, isStreaming = false) {
+            const messageDiv = document.createElement('div');
+            messageDiv.className = `${role === 'You' ? 'bg-blue-50' : 'bg-white'} p-4 rounded-lg shadow`;
+            
+            const headerDiv = document.createElement('div');
+            headerDiv.className = 'font-semibold mb-2';
+            headerDiv.textContent = role + ':';
+            
+            const contentDiv = document.createElement('div');
+            contentDiv.className = 'text-gray-700';
+            contentDiv.textContent = content;
+            
+            messageDiv.appendChild(headerDiv);
+            messageDiv.appendChild(contentDiv);
+            chatContainer.appendChild(messageDiv);
+            
+            // 滚动到底部
+            chatContainer.scrollTop = chatContainer.scrollHeight;
+            
+            return isStreaming ? contentDiv : null;
+        }
+        
+        // 处理流式响应
+        socket.on('stream_response', (data) => {
+            if (responseDiv) {
+                currentResponse += data.token;
+                responseDiv.textContent = currentResponse;
+                chatContainer.scrollTop = chatContainer.scrollHeight;
+            }
+        });
+        
+        // 响应完成
+        socket.on('response_complete', () => {
+            responseDiv = null;
+            currentResponse = '';
+        });
+        
+        // 错误处理
+        socket.on('error', (data) => {
+            alert('發生錯誤:' + data.message);
+        });
+        
+        // 事件监听
+        sendButton.addEventListener('click', sendMessage);
+        userInput.addEventListener('keypress', (e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                sendMessage();
+            }
+        });
+    </script>
+</body>
+</html>
